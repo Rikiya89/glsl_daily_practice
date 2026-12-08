@@ -2,7 +2,7 @@
 // 10 s loop (any fps), portrait 9:16 (layout in 1080x1920 units, renders at any 9:16 res). Every time term is TAU*integer*phase => frame(10 s)==frame(0).
 // Input 0 (optional): live Gray-Scott state from 02_reaction_diffusion/rd_out (r U, g V, b smoothed V, a UV^2), x = body s, y = theta/TAU.
 // Set EXTERNAL_CONTROLS=1 ONLY after binding all CONTROL uniforms on the Vectors page (build_plate.py does it).
-#define EXTERNAL_CONTROLS 0
+#define EXTERNAL_CONTROLS 1
 out vec4 fragColor;
 uniform float uTimeSeconds;
 #if EXTERNAL_CONTROLS
