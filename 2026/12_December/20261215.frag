@@ -670,14 +670,19 @@ float typography(vec2 pr,float ps,float ph){
 // MATHEMATICAL BIOLOGY
 // ============================================================
 
-float rmUnion(float a,float b,float k){
+float rmUnion(float a,float b,float k,out float h){
 
-    float h=clamp(
+    h=clamp(
         .5+.5*(b-a)/max(k,1e-6),
         0.,1.
     );
 
     return mix(b,a,h)-k*h*(1.-h);
+}
+
+float rmUnion(float a,float b,float k){
+    float h;
+    return rmUnion(a,b,k,h);
 }
 
 float rmCapsule(
@@ -798,13 +803,7 @@ float rmRim(float a){
     );
 }
 
-vec3 rmTentacle(float id,float u){
-
-    float a=TAU*id/float(M);
-
-    float seed=h11(id*3.71+1.3);
-
-    float len=tentLength*(.73+.27*seed);
+vec3 rmTentacle(float a,float u,float len,float rootY){
 
     float lag=rmTime*WS-6.7*u+3.*a;
 
@@ -828,7 +827,7 @@ vec3 rmTentacle(float id,float u){
 
     return bellOrigin+vec3(
         horizontal.x,
-        rmRim(a)-.016-u*len,
+        rootY-u*len,
         horizontal.y
     );
 }
@@ -950,15 +949,15 @@ vec2 rmMap(vec3 p){
 
             // Radial canals.
 
-            float ca=mod(
-                a+PI*.25,
-                PI*.5
-            )-PI*.25;
+            // Fold the four quadrants onto the nearest radial axis.
+            vec2 axes=abs(q.xz);
+            float majorAxis=max(axes.x,axes.y);
+            float minorAxis=min(axes.x,axes.y);
 
             float canal=length(
                 vec2(
                     dome+RM_THICKNESS*5.2,
-                    r*sin(ca)
+                    minorAxis
                 )
             )-.009*medusa;
 
@@ -973,9 +972,9 @@ vec2 rmMap(vec3 p){
             // Gastric tissue.
 
             vec3 pouch=vec3(
-                r*cos(ca)-.31*bellRadius,
+                majorAxis-.31*bellRadius,
                 q.y-.55*bellHeight,
-                r*sin(ca)
+                minorAxis
             );
 
             float gonad=ellipsoid(
@@ -989,7 +988,13 @@ vec2 rmMap(vec3 p){
 
             // Trailing marginal tentacles.
 
-            if(tentLength>.005){
+            // Bound every arm by its vertical span and maximum radial reach.
+            // Include rim displacement, sway, tip radius and the .62 SDF scale.
+            float dy=abs(q.y+.016+.5*tentLength)
+                -.5*tentLength-.023*medusa;
+            float dr=r-bellRadius-.351*medusa*abs(uMotion);
+            float tentBound=.62*(max(max(dy,dr),0.)-.0115);
+            if(tentLength>.005 && tentBound<result.x){
 
                 float W=TAU/float(M);
 
@@ -1035,7 +1040,7 @@ vec2 rmMap(vec3 p){
                         0.,1.
                     );
 
-                    vec3 c=rmTentacle(id,u);
+                    vec3 c=rmTentacle(TAU*id/float(M),u,len,rootY);
 
                     float rad=mix(
                         .0085,.0032,u
@@ -1172,8 +1177,10 @@ vec2 rmMap(vec3 p){
                 );
             }
 
+            // Use the same blend for the surface and its materials.
+            float cystWeight;
             dc=rmUnion(
-                dc,branches,.046*polyp
+                dc,branches,.046*polyp,cystWeight
             );
 
             float combined=rmUnion(
@@ -1181,7 +1188,7 @@ vec2 rmMap(vec3 p){
             );
 
             if(dc<result.x)
-                result.y=b.y>.12?7.:6.;
+                result.y=7.-cystWeight;
 
             result.x=combined;
 
@@ -1378,42 +1385,28 @@ void rmMaterial(
         gold=.07*tip;
         highlight=.04*spec;
 
-    }else if(id<6.5){
-
-        // Cellular cyst.
-
-        vec3 b=p-cystOrigin;
-
-        float cells=rmVoronoi(
-            (b.xy+.37*b.z)*
-            RM_CELL_DENSITY*1.4
-        );
-
-        pigment=mix(
-            ROSE,TEAL,
-            .23+.27*diffuse
-        );
-
-        alpha=.76;
-        ink=.26+.49*F+.30*cells;
-        shading=.53*(1.-diffuse);
-        gold=.15*cells;
-        highlight=.18*spec+.14*back;
-
     }else{
 
-        // Regenerative polyp.
+        // IDs 6..7 follow the smooth cyst-to-polyp junction.
+        float w=id-6.;
+        vec3 b=p-cystOrigin;
+        float cells=0.;
+        if(w<1.)
+            cells=rmVoronoi(
+                (b.xy+.37*b.z)*RM_CELL_DENSITY*1.4
+            );
 
         pigment=mix(
-            OCHRE,ROSE,
-            .54+.18*diffuse
+            mix(ROSE,TEAL,.23+.27*diffuse),
+            mix(OCHRE,ROSE,.54+.18*diffuse),
+            w
         );
 
-        alpha=.69;
-        ink=.57+.24*F;
-        shading=.39*(1.-diffuse);
-        gold=.16*back;
-        highlight=.10*spec;
+        alpha=mix(.76,.69,w);
+        ink=mix(.26+.49*F+.30*cells,.57+.24*F,w);
+        shading=mix(.53,.39,w)*(1.-diffuse);
+        gold=mix(.15*cells,.16*back,w);
+        highlight=mix(.18*spec+.14*back,.10*spec,w);
     }
 
     ink*=uInkStrength;
@@ -1810,7 +1803,9 @@ void main(){
         vec3 a3=bellOrigin+
             vec3(0.,.12*bellHeight,0.);
 
-        vec3 a4=rmTentacle(0.,.78);
+        vec3 a4=rmTentacle(
+            0.,.78,tentLength*(.73+.27*h11(1.3)),rmRim(0.)-.016
+        );
 
         vec2 A1=projectW(
             Rbw*a1,ro,fw,rt,up,tanH,aspect
